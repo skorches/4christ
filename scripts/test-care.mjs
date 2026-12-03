@@ -15,6 +15,10 @@ async function request(user, data, inbox = false) {
   const res = await fetch(`${base}/api/care?inbox=${inbox}`, { method: data ? "POST" : "GET", headers, body: data ? JSON.stringify(data) : undefined, signal: AbortSignal.timeout(15000) });
   return { status: res.status, body: await res.json() };
 }
+async function detail(user, id, inbox = false) {
+  const res = await fetch(`${base}/api/care/${encodeURIComponent(id)}?inbox=${inbox}`, { headers: await sessionHeaders(user), signal: AbortSignal.timeout(15000) });
+  return { status: res.status, body: await res.json() };
+}
 function expect(value, expected, label) { assert.equal(value, expected, label); checks++; }
 async function create(user, anonymous = true) {
   const res = await request(user, { action: "create", anonymous, name: "Chosen test name", category: "Faith & doubt", title: `Integration test ${run}`, body: "This is a generated test message, with no real personal details." });
@@ -36,6 +40,17 @@ try {
   const own = await request(member);
   expect(own.body.threads.length, 1, "The owner sees their conversation");
   expect(own.body.threads[0].name, null, "Anonymous sharing discards the submitted name");
+  expect(own.body.threads[0].version, 0, "New conversations start at version zero");
+  expect(own.body.threads[0].lastMessage.role, "member", "Inbox summaries include the most recent message");
+  expect(Object.hasOwn(own.body.threads[0], "messages"), false, "Inbox summaries do not include full message history");
+  expect(own.body.nextCursor, null, "A final inbox page has no next cursor");
+  expect((await detail(null, id)).status, 401, "Message history requires sign-in");
+  expect((await detail(stranger, id)).status, 403, "Other members cannot open private message history");
+  expect((await detail(member, id, true)).status, 403, "Members cannot use the adviser detail endpoint");
+  const ownDetail = await detail(member, id);
+  expect(ownDetail.status, 200, "The owner can open a conversation");
+  expect(ownDetail.body.messages.length, 1, "Conversation detail includes its initial message");
+  expect(ownDetail.body.nextCursor, null, "A final history page has no older-message cursor");
   expect((await request(stranger)).body.threads.length, 0, "Other members see no private threads");
   for (const action of ["reply", "status", "delete", "claim"]) {
     expect((await request(stranger, { action, id, body: "Attempted test reply", status: "closed", inbox: action === "claim" })).status, 403, `Cross-member ${action} is denied`);
@@ -46,6 +61,9 @@ try {
   assert.ok(anonymousThread); checks++;
   const payload = JSON.stringify(anonymousThread);
   for (const hidden of [member.id, member.email, "Chosen test name", "memberId", "assigneeId"]) { assert.ok(!payload.includes(hidden), `Adviser payload excludes ${hidden}`); checks++; }
+  const adviserDetail = await detail(adviser, id, true);
+  expect(adviserDetail.status, 200, "Approved advisers can open conversation history");
+  for (const hidden of [member.id, member.email, "Chosen test name", "memberId", "assigneeId"]) { assert.ok(!JSON.stringify(adviserDetail.body).includes(hidden), `Adviser history excludes ${hidden}`); checks++; }
   expect((await request(adviser, { action: "reply", id, inbox: true, body: "A generated adviser reply." })).status, 409, "Advisers must take a conversation before replying");
   const claims = await Promise.all([request(adviser, { action: "claim", id, inbox: true }), request(second, { action: "claim", id, inbox: true })]);
   assert.deepEqual(claims.map(r => r.status).sort(), [200, 409], "Only one simultaneous claim succeeds"); checks++;
