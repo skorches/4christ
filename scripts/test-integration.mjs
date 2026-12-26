@@ -47,6 +47,7 @@ try {
   if (!ready) throw new Error(`Test server did not become ready: ${logs}`);
   await run("scripts/test-care.mjs");
   await run("scripts/test-admin.mjs");
+  await run("scripts/test-regressions.mjs");
   console.log("All integration checks passed using encrypted sessions and a disposable SQLite database.");
 } catch (error) {
   console.error(logs); throw error;
