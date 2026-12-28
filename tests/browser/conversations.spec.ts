@@ -225,3 +225,45 @@ test("closed mobile navigation is excluded from keyboard focus", async ({ page }
   await expect(sidebar).toHaveAttribute("inert", "");
   await page.screenshot({ path: ".test-runtime/home-mobile.png", fullPage: true });
 });
+
+test("mobile readers can return to the filtered list and resume a draft", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page);
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("button", { name: "My conversations" }).click();
+  await page.getByRole("button", { name: "Awaiting reply", exact: true }).click();
+  const search = page.getByLabel("Find a conversation");
+  await search.fill("faith");
+  const row = page.locator(".thread-preview").filter({ hasText: a.title });
+  await row.click();
+  await expect(page.locator(".thread-list")).toBeHidden();
+  await expect(page.locator(".thread-header h2")).toHaveText(a.title);
+  const draft = page.getByLabel("Continue the conversation");
+  await draft.fill("I want to continue this later.");
+  await page.getByRole("button", { name: "Back to conversations" }).click();
+  await expect(search).toHaveValue("faith");
+  await expect(page.getByRole("button", { name: "Awaiting reply", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(row).toBeFocused();
+  await row.click();
+  await expect(draft).toHaveValue("I want to continue this later.");
+});
+
+test("closing a topic draft with only a title asks before discarding it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page);
+  const topic = page.getByRole("button", { name: /^Faith & doubt/ });
+  await topic.click();
+  await expect(page.getByLabel("Topic")).toHaveValue("Faith & doubt");
+  const title = page.getByLabel("Conversation title");
+  await title.fill("A question about faith");
+  await page.keyboard.press("Escape");
+  const keep = page.getByRole("button", { name: "Keep writing" });
+  await expect(keep).toBeFocused();
+  await keep.click();
+  await expect(title).toHaveValue("A question about faith");
+  await expect(title).toBeFocused();
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Discard draft" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(topic).toBeFocused();
+});
